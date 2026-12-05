@@ -10,7 +10,7 @@ disponible sur Omarchy.
 Sur Arch Linux / Omarchy :
 
 ```sh
-sudo pacman -S --needed python mpv yt-dlp woff2-font-awesome
+sudo pacman -S --needed python mpv yt-dlp ffmpeg woff2-font-awesome
 ```
 
 Quickshell est fourni par Omarchy. Python 3.10+ utilise uniquement sa
@@ -42,18 +42,26 @@ omarchy plugin enable maeder.youtube-audio
 
 - Clic gauche sur l'icône casque-note : ouvre le panneau juste sous l'icône,
   en se repositionnant selon le côté de la barre.
-- La fenêtre mesure 360 × 210 px (avant mise à l'échelle Omarchy), apparaît en
-  fondu et se ferme quand le clic est fait à l'extérieur.
+- Le panneau néomorphique mesure environ 420 × 312 px (avant mise à l'échelle
+  Omarchy). Il apparaît en fondu et se ferme quand le clic est fait à
+  l'extérieur ou avec Échap.
 - Collez ou saisissez une URL YouTube (Ctrl+V ou l'icône presse-papiers), puis
   appuyez sur Entrée ou cliquez sur le bouton Lecture à droite du champ pour
   lancer l'audio. Une nouvelle URL remplace la lecture en cours ; le panneau
   reste ouvert après le lancement.
-- Le titre défile si nécessaire. Les commandes reculent de 30 secondes,
-  lecture/pause, avancent de 30 secondes et basculent la lecture courante en
-  fenêtre vidéo PiP en conservant sa position. Le PiP recherche une piste vidéo
-  (jusqu'à 720p) avant d'arrêter l'audio ; si elle est indisponible, l'audio
-  continue.
-- Les couleurs, bordures et états des commandes suivent le thème Omarchy actif.
+- La vignette et le titre de la vidéo en cours sont affichés, avec la barre de
+  progression et les temps écoulé / total. Le titre est tronqué proprement et
+  son texte complet apparaît au survol.
+- Les commandes reculent de 30 secondes, lecture/pause, avancent de 30
+  secondes et basculent la lecture courante en fenêtre vidéo PiP en conservant
+  sa position. Le PiP recherche une piste vidéo (jusqu'à 720p) avant d'arrêter
+  l'audio ; si elle est indisponible, l'audio continue.
+- L'icône Télécharger agit sur l'URL collée (ou sur la lecture en cours si le
+  champ est vide) et propose deux formats : **Vidéo MP4** (jusqu'à 1080p) ou
+  **Audio MP3** (meilleure qualité). Les fichiers vont dans `~/Downloads` ;
+  utilisez `YT_AUDIO_DOWNLOAD_DIR` ou `--output-dir` pour changer de dossier.
+- Les couleurs, ombres et états des commandes sont dérivés du thème Omarchy
+  actif : la surface, la lumière et l'ombre restent cohérentes avec le thème.
 
 ## Contrôleur en terminal et intégration Waybar historique
 
@@ -136,6 +144,9 @@ yt-audio pip-current                      # bascule la lecture courante en PiP
 yt-audio toggle                           # pause/reprise
 yt-audio seek -30                         # recule de 30 secondes
 yt-audio volume +5                        # volume +5 %
+yt-audio download "https://youtu.be/VIDEO_ID" --format mp3
+yt-audio download "https://youtu.be/VIDEO_ID" --format mp4
+yt-audio download "https://youtu.be/VIDEO_ID" --format mp3 --output-dir /tmp
 yt-audio stop
 yt-audio status                           # JSON utilisé par Waybar
 ```

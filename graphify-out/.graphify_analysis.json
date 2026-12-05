@@ -1,0 +1,247 @@
+{
+  "communities": {
+    "0": [
+      "argparse",
+      "argumentparser",
+      "html",
+      "index",
+      "index_build_parser",
+      "index_main",
+      "index_pip_button",
+      "index_rationale_2",
+      "index_read_response",
+      "index_seek",
+      "index_status",
+      "index_stopped_status",
+      "json",
+      "math",
+      "re",
+      "socket",
+      "sys",
+      "tests_test_yt_audio_playercontroltests_test_seek_uses_exact_relative_offset",
+      "urllib_parse"
+    ],
+    "1": [
+      "index_choose_query",
+      "index_get_property",
+      "index_ipc",
+      "index_log_path",
+      "index_play",
+      "index_playback_position",
+      "index_playererror",
+      "index_rationale_29",
+      "index_socket_path",
+      "index_start_player",
+      "index_switch_to_pip",
+      "index_tail_log",
+      "index_wait_for_player_exit",
+      "index_wait_for_video",
+      "path",
+      "runtimeerror",
+      "shutil",
+      "subprocess",
+      "time"
+    ],
+    "2": [
+      "manifest",
+      "manifest_author",
+      "manifest_barwidget",
+      "manifest_barwidget_allowmultiple",
+      "manifest_barwidget_category",
+      "manifest_barwidget_defaultsection",
+      "manifest_barwidget_description",
+      "manifest_barwidget_displayname",
+      "manifest_description",
+      "manifest_entrypoints",
+      "manifest_entrypoints_barwidget",
+      "manifest_id",
+      "manifest_kinds",
+      "manifest_name",
+      "manifest_schemaversion",
+      "manifest_version"
+    ],
+    "3": [
+      "github_workflows_tests",
+      "github_workflows_tests_jobs",
+      "github_workflows_tests_jobs_python",
+      "github_workflows_tests_name",
+      "github_workflows_tests_on",
+      "github_workflows_tests_on_pull_request",
+      "github_workflows_tests_on_push",
+      "github_workflows_tests_python_runs_on",
+      "github_workflows_tests_python_steps",
+      "github_workflows_tests_steps_name",
+      "github_workflows_tests_steps_run",
+      "github_workflows_tests_steps_uses",
+      "github_workflows_tests_steps_with",
+      "github_workflows_tests_with_python_version"
+    ],
+    "4": [
+      "tests_test_yt_audio_playercontroltests",
+      "tests_test_yt_audio_playercontroltests_test_pip_position_uses_playback_time_when_time_pos_is_unavailable",
+      "tests_test_yt_audio_playercontroltests_test_pip_requests_video_and_audio_formats",
+      "tests_test_yt_audio_playercontroltests_test_pip_requests_video_and_audio_formats_start_mpv",
+      "tests_test_yt_audio_playercontroltests_test_pip_switch_keeps_audio_when_video_has_no_track",
+      "tests_test_yt_audio_playercontroltests_test_pip_switch_keeps_audio_when_video_has_no_track_ipc_response",
+      "tests_test_yt_audio_playercontroltests_test_pip_switch_keeps_audio_when_video_has_no_track_start_pip_player",
+      "tests_test_yt_audio_playercontroltests_test_pip_switch_preserves_source_and_position",
+      "tests_test_yt_audio_playercontroltests_test_pip_switch_preserves_source_and_position_ipc_response",
+      "tests_test_yt_audio_playercontroltests_test_pip_switch_preserves_source_and_position_start_pip_player",
+      "tests_test_yt_audio_playercontroltests_test_pip_switch_rejects_non_youtube_media",
+      "tests_test_yt_audio_playercontroltests_test_pip_waits_for_a_selected_video_track",
+      "tests_test_yt_audio_playercontroltests_test_play_can_replace_active_track"
+    ],
+    "5": [
+      "index_media_url",
+      "os",
+      "pathlib",
+      "tempfile",
+      "tests_test_yt_audio",
+      "tests_test_yt_audio_mediaurltests",
+      "tests_test_yt_audio_mediaurltests_test_converts_search_to_youtube_search",
+      "tests_test_yt_audio_mediaurltests_test_keeps_http_url",
+      "tests_test_yt_audio_mediaurltests_test_rejects_empty_query",
+      "tests_test_yt_audio_statustests",
+      "tests_test_yt_audio_statustests_test_stale_ipc_socket_is_reported_as_stopped",
+      "unittest"
+    ],
+    "6": [
+      "index_is_youtube_url",
+      "tests_test_yt_audio_youtubeurltests",
+      "tests_test_yt_audio_youtubeurltests_test_accepts_youtube_hosts",
+      "tests_test_yt_audio_youtubeurltests_test_rejects_non_youtube_hosts"
+    ],
+    "7": [
+      "install",
+      "install_sh__entry"
+    ],
+    "8": [
+      "hyprland_pip"
+    ]
+  },
+  "cohesion": {
+    "0": 0.1695906432748538,
+    "1": 0.2982456140350877,
+    "2": 0.125,
+    "3": 0.14285714285714285,
+    "4": 0.1794871794871795,
+    "5": 0.19696969696969696,
+    "6": 0.6666666666666666,
+    "7": 1.0,
+    "8": 1.0
+  },
+  "gods": [
+    {
+      "id": "index_ipc",
+      "label": "ipc()",
+      "degree": 17
+    },
+    {
+      "id": "index_switch_to_pip",
+      "label": "switch_to_pip()",
+      "degree": 16
+    },
+    {
+      "id": "index_playererror",
+      "label": "PlayerError",
+      "degree": 15
+    },
+    {
+      "id": "index_start_player",
+      "label": "start_player()",
+      "degree": 14
+    },
+    {
+      "id": "index_status",
+      "label": "status()",
+      "degree": 10
+    },
+    {
+      "id": "tests_test_yt_audio_playercontroltests",
+      "label": "PlayerControlTests",
+      "degree": 9
+    },
+    {
+      "id": "index_socket_path",
+      "label": "socket_path()",
+      "degree": 9
+    },
+    {
+      "id": "index_main",
+      "label": "main()",
+      "degree": 9
+    },
+    {
+      "id": "index_play",
+      "label": "play()",
+      "degree": 9
+    },
+    {
+      "id": "index_playback_position",
+      "label": "_playback_position()",
+      "degree": 8
+    }
+  ],
+  "surprises": [
+    {
+      "source": "media_url()",
+      "target": "PlayerError",
+      "source_files": [
+        "index.py",
+        "index.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "note": "Bridges community 1 → community 5"
+    },
+    {
+      "source": "_read_response()",
+      "target": "PlayerError",
+      "source_files": [
+        "index.py",
+        "index.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "note": "Bridges community 1 → community 0"
+    },
+    {
+      "source": "switch_to_pip()",
+      "target": "is_youtube_url()",
+      "source_files": [
+        "index.py",
+        "index.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "note": "Bridges community 1 → community 6"
+    }
+  ],
+  "questions": [
+    {
+      "type": "bridge_node",
+      "question": "Why does `switch_to_pip()` connect `Community 1` to `Community 0`, `Community 4`, `Community 5`, `Community 6`?",
+      "why": "High betweenness centrality (0.074) - this node is a cross-community bridge."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `Community 2` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.125 - nodes in this community are weakly interconnected."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `PlayerError` connect `Community 1` to `Community 0`, `Community 5`?",
+      "why": "High betweenness centrality (0.039) - this node is a cross-community bridge."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `Community 3` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.14285714285714285 - nodes in this community are weakly interconnected."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `PlayerControlTests` connect `Community 4` to `Community 0`, `Community 5`?",
+      "why": "High betweenness centrality (0.037) - this node is a cross-community bridge."
+    }
+  ]
+}

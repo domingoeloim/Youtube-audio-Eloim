@@ -279,6 +279,124 @@ class StatusTests(unittest.TestCase):
                 else:
                     os.environ["XDG_RUNTIME_DIR"] = previous_runtime_dir
 
+    def test_status_exposes_progress_and_thumbnail(self):
+        with tempfile.TemporaryDirectory() as runtime_dir:
+            path = Path(runtime_dir) / index.SOCKET_NAME
+            server = socket.socket(socket.AF_UNIX)
+            server.bind(str(path))
+            server.close()
+            responses = [
+                {"data": False},
+                {"data": "Chill Vibes"},
+                {"data": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+                {"data": 75.5},
+                {"data": 200.0},
+            ]
+            with (
+                mock.patch.object(index, "socket_path", return_value=path),
+                mock.patch.object(index, "ipc", side_effect=responses),
+            ):
+                result = index.status()
+
+        self.assertEqual(result["class"], "playing")
+        self.assertEqual(result["videoId"], "dQw4w9WgXcQ")
+        self.assertEqual(result["progress"], 0.3775)
+        self.assertEqual(result["positionLabel"], "1:15")
+        self.assertEqual(result["durationLabel"], "3:20")
+        self.assertIn("dQw4w9WgXcQ", result["thumbnail"])
+
+
+class TimeAndIdTests(unittest.TestCase):
+    def test_formats_short_and_long_durations(self):
+        self.assertEqual(index.format_seconds(0), "0:00")
+        self.assertEqual(index.format_seconds(75.9), "1:15")
+        self.assertEqual(index.format_seconds(3725), "1:02:05")
+        self.assertEqual(index.format_seconds(-4), "0:00")
+
+    def test_extracts_video_ids_from_common_urls(self):
+        expected = "dQw4w9WgXcQ"
+        for url in (
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=10",
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+            "https://www.youtube.com/live/dQw4w9WgXcQ",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(index.video_id_from_url(url), expected)
+
+    def test_rejects_non_youtube_video_ids(self):
+        self.assertEqual(index.video_id_from_url("https://example.org/watch?v=dQw4w9WgXcQ"), "")
+        self.assertEqual(index.video_id_from_url("ytsearch1:lofi"), "")
+
+
+class DownloadTests(unittest.TestCase):
+    def test_builds_mp3_command_with_postprocessing(self):
+        arguments = index.download_arguments(
+            "/usr/bin/yt-dlp",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "mp3",
+            Path("/tmp/out"),
+        )
+        self.assertEqual(arguments[-2:], ["--", "https://youtu.be/dQw4w9WgXcQ"])
+        self.assertIn("--no-simulate", arguments)
+        self.assertIn("--extract-audio", arguments)
+        self.assertIn("mp3", arguments)
+        self.assertNotIn("--merge-output-format", arguments)
+
+    def test_builds_mp4_command_with_merge(self):
+        arguments = index.download_arguments(
+            "/usr/bin/yt-dlp",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "mp4",
+            Path("/tmp/out"),
+        )
+        self.assertIn("--merge-output-format", arguments)
+        self.assertIn("--remux-video", arguments)
+        self.assertIn("bestvideo[height<=1080]+bestaudio/best[height<=1080]", arguments)
+        self.assertNotIn("--extract-audio", arguments)
+
+    def test_download_returns_the_saved_file(self):
+        with tempfile.TemporaryDirectory() as output_dir:
+            completed = mock.Mock(returncode=0, stdout="/tmp/out/Video [id].mp4\n", stderr="")
+            with (
+                mock.patch.object(index.shutil, "which", side_effect=["/usr/bin/yt-dlp", "/usr/bin/ffmpeg"]),
+                mock.patch.object(index.subprocess, "run", return_value=completed) as run,
+            ):
+                result = index.download(
+                    "https://youtu.be/dQw4w9WgXcQ",
+                    "mp4",
+                    output_dir,
+                )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["path"], "/tmp/out/Video [id].mp4")
+        self.assertEqual(result["format"], "mp4")
+        self.assertEqual(result["directory"], output_dir)
+        self.assertIn("--no-playlist", run.call_args.args[0])
+
+    def test_download_rejects_non_youtube_urls(self):
+        with self.assertRaises(index.PlayerError):
+            index.download("https://example.org/video", "mp4")
+
+    def test_download_rejects_non_video_youtube_pages(self):
+        with self.assertRaises(index.PlayerError):
+            index.download("https://www.youtube.com/account", "mp4")
+
+    def test_download_rejects_an_unusable_directory(self):
+        with tempfile.NamedTemporaryFile() as blocking_file:
+            with self.assertRaises(index.PlayerError):
+                index.download_directory(blocking_file.name)
+
+    def test_download_reports_ytdlp_failure(self):
+        completed = mock.Mock(returncode=1, stdout="", stderr="ERROR: unavailable")
+        with (
+            tempfile.TemporaryDirectory() as output_dir,
+            mock.patch.object(index.shutil, "which", side_effect=["/usr/bin/yt-dlp", "/usr/bin/ffmpeg"]),
+            mock.patch.object(index.subprocess, "run", return_value=completed),
+        ):
+            with self.assertRaisesRegex(index.PlayerError, "unavailable"):
+                index.download("https://youtu.be/dQw4w9WgXcQ", "mp3", output_dir)
 
 
 if __name__ == "__main__":
