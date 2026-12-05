@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "maeder.youtube-audio",
   "name": "Omarchy YouTube Audio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Maeder Eloim",
-  "description": "YouTube audio playback controls and a compact PiP panel",
+  "description": "Neumorphic YouTube audio panel with MP4/MP3 downloads and a compact PiP mode",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "quickshell/BarWidget.qml"

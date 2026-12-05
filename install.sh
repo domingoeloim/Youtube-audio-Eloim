@@ -16,6 +16,9 @@ for dependency in mpv yt-dlp; do
         exit 1
     fi
 done
+if ! command -v ffmpeg >/dev/null 2>&1; then
+    printf '%s\n' "Avertissement : ffmpeg est requis pour les téléchargements MP4/MP3 (Arch : sudo pacman -S ffmpeg)." >&2
+fi
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SOURCE="$SCRIPT_DIR/index.py"

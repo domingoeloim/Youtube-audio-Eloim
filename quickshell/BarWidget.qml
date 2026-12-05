@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Ui as Ui
@@ -14,24 +13,41 @@ Ui.BarWidget {
 
   property bool opened: false
   property string currentTitle: ""
+  property string currentUrl: ""
+  property string thumbnailUrl: ""
   property string playbackClass: "stopped"
-  property string errorMessage: ""
+  property real progress: 0
+  property string positionLabel: "0:00"
+  property string durationLabel: "0:00"
+  property bool playing: false
+  property bool busy: false
+  property bool downloading: false
+  property string downloadFormat: ""
+  property string statusMessage: ""
+  property string messageTone: "info"
 
+  readonly property bool hasPlayback: playbackClass !== "stopped"
   readonly property string controllerPath: decodeURIComponent(
     String(Qt.resolvedUrl("../index.py")).replace(/^file:\/\//, "")
   )
-  readonly property bool hasPlayback: playbackClass !== "stopped"
+
+
+  function isYoutubeUrl(value) {
+    return /^https?:\/\/(?:www\.|m\.|music\.)?youtube\.com(?:[/:?#]|$)|^https?:\/\/youtu\.be(?:[/:?#]|$)/i.test(String(value || ""))
+  }
 
   function open() {
     if (opened) return
     opened = true
+    playerPanel.localError = ""
     refreshStatus()
-    Qt.callLater(function() { searchField.forceActiveFocus() })
+    Qt.callLater(function() { playerPanel.focusSearch() })
   }
 
   function close() {
     if (!opened) return
     opened = false
+    playerPanel.closeMenus()
   }
 
   function togglePanel() {
@@ -44,8 +60,19 @@ Ui.BarWidget {
   }
 
   function reportError(message) {
-    errorMessage = message
+    statusMessage = message
+    messageTone = "error"
     console.error("YouTube Audio: " + message)
+  }
+
+  function notify(body, urgency) {
+    Quickshell.execDetached([
+      "notify-send",
+      "-a", "YouTube Audio",
+      "-u", urgency || "normal",
+      "YouTube Audio",
+      String(body || "").slice(0, 500)
+    ])
   }
 
   function refreshStatus() {
@@ -60,6 +87,12 @@ Ui.BarWidget {
         throw new Error("format d'état inattendu")
       playbackClass = result.class
       currentTitle = result.title
+      currentUrl = typeof result.url === "string" ? result.url : ""
+      thumbnailUrl = typeof result.thumbnail === "string" ? result.thumbnail : ""
+      playing = result.class === "playing"
+      progress = Math.max(0, Math.min(1, Number(result.progress) || 0))
+      positionLabel = typeof result.positionLabel === "string" ? result.positionLabel : "0:00"
+      durationLabel = typeof result.durationLabel === "string" ? result.durationLabel : "0:00"
     } catch (error) {
       reportError("Impossible de lire l'état du lecteur : " + error)
     }
@@ -70,36 +103,54 @@ Ui.BarWidget {
       reportError("Une commande du lecteur est déjà en cours.")
       return
     }
-    errorMessage = ""
+    statusMessage = ""
+    messageTone = "info"
+    busy = true
     actionProcess.exec(["python3", controllerPath].concat(arguments))
   }
 
   function playUrl(value) {
     const url = String(value || "").trim()
-    const youtubeUrl = /^https?:\/\/(?:www\.|m\.|music\.)?youtube\.com(?:[/:?#]|$)|^https?:\/\/youtu\.be(?:[/:?#]|$)/i
-    if (!youtubeUrl.test(url)) {
+    if (!isYoutubeUrl(url)) {
       reportError("Saisis une URL YouTube valide.")
       return
     }
     runController(["play", "--replace", url])
   }
 
-  function pasteClipboard() {
-    const clipboard = String(Quickshell.clipboardText || "").trim()
-    if (!clipboard) {
-      reportError("Le presse-papiers est vide.")
-      return
-    }
-    searchField.text = clipboard
-    searchField.forceActiveFocus()
-    errorMessage = ""
-  }
-
   function runControl(action) {
+    if (busy || !hasPlayback) return
     if (action === "rewind") runController(["seek", "-30"])
     else if (action === "toggle") runController(["toggle"])
     else if (action === "forward") runController(["seek", "30"])
     else if (action === "pip") runController(["pip-current"])
+  }
+
+  function startDownload(url, format) {
+    const target = String(url || "").trim()
+    if (busy) {
+      reportError("Attends la fin de la commande en cours.")
+      return
+    }
+    if (downloadProcess.running) {
+      reportError("Un téléchargement est déjà en cours.")
+      return
+    }
+    if (!isYoutubeUrl(target)) {
+      reportError("Colle une URL YouTube valide pour télécharger.")
+      return
+    }
+    if (format !== "mp3" && format !== "mp4") return
+
+    downloading = true
+    downloadFormat = format
+    messageTone = "info"
+    statusMessage = format === "mp3"
+      ? "Téléchargement de l'audio MP3 en cours…"
+      : "Téléchargement de la vidéo MP4 en cours…"
+    downloadProcess.exec([
+      "python3", controllerPath, "download", target, "--format", format
+    ])
   }
 
   Timer {
@@ -126,11 +177,49 @@ Ui.BarWidget {
     stdout: StdioCollector { }
     stderr: StdioCollector { }
     onExited: function(exitCode) {
+      root.busy = false
       if (exitCode !== 0) {
         root.reportError(stderr.text.trim() || "La commande du lecteur a échoué (code " + exitCode + ").")
       } else {
-        root.errorMessage = ""
+        if (!root.downloading) {
+          root.statusMessage = ""
+          root.messageTone = "info"
+        }
         root.refreshStatus()
+      }
+    }
+  }
+
+  Process {
+    id: downloadProcess
+    stdout: StdioCollector {
+      id: downloadOutput
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      id: downloadError
+      waitForEnd: true
+    }
+    onExited: function(exitCode) {
+      root.downloading = false
+      root.downloadFormat = ""
+      if (exitCode === 0) {
+        var savedPath = ""
+        try {
+          var result = JSON.parse(downloadOutput.text.trim())
+          if (result && typeof result.path === "string") savedPath = result.path
+        } catch (error) {
+          // The file still downloaded; only its reported path was unusable.
+        }
+        var name = savedPath.split("/").pop()
+        root.statusMessage = name
+          ? "✓ Enregistré : " + name
+          : "✓ Téléchargement terminé."
+        root.messageTone = "success"
+        if (!root.opened) root.notify(root.statusMessage, "low")
+      } else {
+        root.reportError(downloadError.text.trim() || "Le téléchargement a échoué.")
+        if (!root.opened) root.notify(root.statusMessage, "normal")
       }
     }
   }
@@ -142,7 +231,7 @@ Ui.BarWidget {
     active: root.opened
     activeColor: Commons.Color.accent
     useActiveColor: true
-    tooltipText: "YouTube Audio"
+    tooltipText: root.currentTitle !== "" ? "YouTube Audio — " + root.currentTitle : "YouTube Audio"
     iconComponent: Component {
       Icon {
         anchors.centerIn: parent
@@ -158,283 +247,37 @@ Ui.BarWidget {
     }
   }
 
-  Ui.PopupCard {
-    id: playerPanel
-
+  PlayerPopup {
+    id: playerPopup
     anchorItem: barButton
     bar: root.bar
     owner: root
     open: root.opened
-    focusable: true
-    margin: Commons.Style.gapsOut
-    padding: Commons.Style.space(14)
-    contentWidth: playerPanel.fittedContentWidth(Commons.Style.space(360))
-    contentHeight: playerPanel.cappedContentHeight(Commons.Style.space(210))
+    contentWidth: Commons.Style.space(420)
+    contentHeight: Commons.Style.space(312)
 
-    Column {
-      id: panelContent
+    PlayerPanel {
+      id: playerPanel
       anchors.fill: parent
-      spacing: Commons.Style.space(8)
 
-      Row {
-        width: parent.width
-        height: Commons.Style.space(20)
+      currentTitle: root.currentTitle
+      currentUrl: root.currentUrl
+      thumbnailUrl: root.thumbnailUrl
+      hasPlayback: root.hasPlayback
+      playing: root.playing
+      progress: root.progress
+      positionLabel: root.positionLabel
+      durationLabel: root.durationLabel
+      message: root.statusMessage
+      messageTone: root.messageTone
+      downloading: root.downloading
+      downloadFormat: root.downloadFormat
+      busy: root.busy
 
-        Text {
-          width: parent.width - author.implicitWidth
-          height: parent.height
-          text: "YouTube Audio"
-          color: Commons.Color.popups.text
-          font.family: Commons.Style.font.family
-          font.pixelSize: Commons.Style.font.body
-          font.bold: true
-          verticalAlignment: Text.AlignVCenter
-          elide: Text.ElideRight
-        }
-
-        Text {
-          id: author
-          height: parent.height
-          text: "Maeder Eloim"
-          color: Qt.darker(Commons.Color.popups.text, 1.35)
-          font.family: Commons.Style.font.family
-          font.pixelSize: Commons.Style.font.bodySmall
-          verticalAlignment: Text.AlignVCenter
-        }
-      }
-
-      Ui.BorderSurface {
-        id: searchBox
-        width: parent.width
-        height: Commons.Style.space(34)
-        color: Commons.Style.controlFill(searchField.activeFocus, searchField.hovered, Commons.Color.popups.text, Commons.Color.accent)
-        borderSpec: Commons.Border.controlSpec(
-          searchField.activeFocus ? "focus" : (searchField.hovered ? "hover-cursor" : "normal"),
-          Commons.Color.popups.text,
-          Commons.Color.accent
-        )
-        radius: Commons.Style.cornerRadius
-
-        Ui.TextField {
-          id: searchField
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          anchors.right: clipboardButton.left
-          background: null
-          foreground: Commons.Color.popups.text
-          accent: Commons.Color.accent
-          horizontalPadding: Commons.Style.space(10)
-          verticalPadding: 0
-          placeholderText: "Colle une URL YouTube…"
-          selectByMouse: true
-          onAccepted: root.playUrl(text)
-          onTextEdited: root.errorMessage = ""
-          Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
-              root.pasteClipboard()
-              event.accepted = true
-            }
-          }
-        }
-
-        Rectangle {
-          width: 1
-          height: parent.height * 0.55
-          anchors.right: clipboardButton.left
-          anchors.verticalCenter: parent.verticalCenter
-          color: Commons.Color.popups.border
-          opacity: 0.55
-        }
-
-        Item {
-          id: clipboardButton
-          width: Commons.Style.space(38)
-          anchors.top: parent.top
-          anchors.right: playButton.left
-          anchors.bottom: parent.bottom
-
-          Icon {
-            anchors.centerIn: parent
-            width: Commons.Style.space(20)
-            height: width
-            kind: "clipboard"
-            pixelSize: Commons.Style.space(18)
-            color: Commons.Color.popups.text
-          }
-
-          MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.pasteClipboard()
-          }
-        }
-
-        Rectangle {
-          width: 1
-          height: parent.height * 0.55
-          anchors.right: playButton.left
-          anchors.verticalCenter: parent.verticalCenter
-          color: Commons.Color.popups.border
-          opacity: 0.55
-        }
-
-        Ui.BorderSurface {
-          id: playButton
-          width: Commons.Style.space(38)
-          anchors.top: parent.top
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          color: Commons.Style.controlFill(false, playMouse.containsMouse, Commons.Color.popups.text, Commons.Color.accent)
-          borderSpec: Commons.Border.controlSpec(
-            playMouse.containsMouse ? "hover-cursor" : "normal",
-            Commons.Color.popups.text,
-            Commons.Color.accent
-          )
-          radius: Commons.Style.cornerRadius
-          opacity: searchField.text.trim() !== "" && !actionProcess.running ? 1 : 0.45
-
-          Icon {
-            anchors.centerIn: parent
-            width: Commons.Style.space(20)
-            height: width
-            kind: "play"
-            pixelSize: Commons.Style.space(17)
-            color: Commons.Color.popups.text
-          }
-
-          MouseArea {
-            id: playMouse
-            anchors.fill: parent
-            enabled: searchField.text.trim() !== "" && !actionProcess.running
-            hoverEnabled: true
-            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: root.playUrl(searchField.text)
-          }
-
-          ToolTip.visible: playMouse.containsMouse
-          ToolTip.text: "Lancer la lecture audio"
-          ToolTip.delay: 450
-        }
-      }
-
-      Column {
-        width: parent.width
-        height: Commons.Style.space(34)
-        spacing: Commons.Style.space(2)
-
-        Item {
-          id: titleViewport
-          width: parent.width
-          height: Commons.Style.space(18)
-          clip: true
-
-          Row {
-            id: titleTrack
-            spacing: Commons.Style.space(28)
-
-            Text {
-              id: titleText
-              textFormat: Text.PlainText
-              text: root.currentTitle || "Aucune lecture en cours"
-              color: Commons.Color.popups.text
-              font.family: Commons.Style.font.family
-              font.pixelSize: Commons.Style.font.body
-              verticalAlignment: Text.AlignVCenter
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              text: titleText.text
-              color: titleText.color
-              font: titleText.font
-              verticalAlignment: Text.AlignVCenter
-              visible: titleTrack.width > titleViewport.width
-            }
-
-            NumberAnimation {
-              target: titleTrack
-              property: "x"
-              from: 0
-              to: -(titleText.implicitWidth + titleTrack.spacing)
-              duration: Math.max(6000, titleText.implicitWidth * 35)
-              loops: Animation.Infinite
-              running: root.currentTitle !== "" && titleText.implicitWidth > titleViewport.width
-            }
-          }
-        }
-
-        Text {
-          width: parent.width
-          height: Commons.Style.space(14)
-          visible: root.errorMessage !== ""
-          text: root.errorMessage
-          color: Commons.Color.urgent
-          font.family: Commons.Style.font.family
-          font.pixelSize: Commons.Style.font.caption
-          elide: Text.ElideRight
-          verticalAlignment: Text.AlignVCenter
-        }
-      }
-
-      Row {
-        id: controls
-        width: parent.width
-        height: Commons.Style.space(42)
-        spacing: Commons.Style.space(10)
-
-        Repeater {
-          model: [
-            { action: "rewind", icon: "rewind", label: "Reculer de 30 secondes" },
-            { action: "toggle", icon: root.playbackClass === "playing" ? "pause" : "play", label: "Lecture / pause" },
-            { action: "forward", icon: "forward", label: "Avancer de 30 secondes" },
-            { action: "pip", icon: "pip", label: "Basculer en Picture-in-Picture" }
-          ]
-
-          delegate: Ui.BorderSurface {
-            required property var modelData
-            readonly property bool enabledControl: root.hasPlayback && !actionProcess.running
-            readonly property color foreground: Commons.Color.popups.text
-            readonly property var controlBorder: Commons.Border.controlSpec(
-              controlMouse.containsMouse ? "hover-cursor" : "normal",
-              foreground,
-              Commons.Color.accent
-            )
-
-            width: (controls.width - controls.spacing * 3) / 4
-            height: controls.height
-            color: enabledControl
-              ? Commons.Style.controlFill(false, controlMouse.containsMouse, foreground, Commons.Color.accent)
-              : Commons.Style.normalFillFor(foreground, Commons.Color.accent)
-            borderSpec: controlBorder
-            radius: Commons.Style.cornerRadius
-            opacity: enabledControl ? 1 : 0.45
-
-            Icon {
-              anchors.centerIn: parent
-              width: Commons.Style.space(22)
-              height: width
-              kind: modelData.icon
-              pixelSize: Commons.Style.space(19)
-              color: Commons.Color.popups.text
-            }
-
-            MouseArea {
-              id: controlMouse
-              anchors.fill: parent
-              enabled: parent.enabledControl
-              hoverEnabled: true
-              cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onClicked: root.runControl(modelData.action)
-            }
-
-            ToolTip.visible: controlMouse.containsMouse
-            ToolTip.text: modelData.label
-            ToolTip.delay: 450
-          }
-        }
-      }
+      onPlayRequested: function(url) { root.playUrl(url) }
+      onControlRequested: function(action) { root.runControl(action) }
+      onDownloadRequested: function(url, format) { root.startDownload(url, format) }
+      onCloseRequested: root.close()
     }
   }
 }

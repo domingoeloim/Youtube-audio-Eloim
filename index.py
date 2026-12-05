@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 
 SOCKET_NAME = "youtube-audio-mpv.sock"
@@ -23,6 +23,7 @@ LOG_NAME = "youtube-audio-mpv.log"
 PIP_TITLE = "YouTube Audio PiP"
 IPC_TIMEOUT = 1.0
 START_TIMEOUT = 8.0
+DOWNLOAD_FORMATS = ("mp4", "mp3")
 
 
 class PlayerError(RuntimeError):
@@ -260,6 +261,154 @@ def is_youtube_url(value: str) -> bool:
     )
 
 
+def video_id_from_url(value: str) -> str:
+    """Return the YouTube video id for the URL shapes yt-dlp accepts."""
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    if host == "youtu.be" or host.endswith(".youtu.be"):
+        candidate = path.strip("/").split("/", 1)[0]
+    elif host == "youtube.com" or host.endswith(".youtube.com"):
+        if path in ("", "/"):
+            candidate = ""
+        elif path == "/watch":
+            candidate = parse_qs(parsed.query).get("v", [""])[0]
+        elif path.startswith(("/shorts/", "/live/", "/embed/", "/v/")):
+            parts = path.strip("/").split("/")
+            candidate = parts[1] if len(parts) > 1 else ""
+        else:
+            candidate = ""
+    else:
+        return ""
+    return candidate if re.fullmatch(r"[A-Za-z0-9_-]{6,32}", candidate) else ""
+
+
+def format_seconds(value: float | None) -> str:
+    seconds = max(0, int(value or 0))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes}:{seconds:02d}"
+
+
+def _optional_property(name: str):
+    response = ipc(["get_property", name], missing_ok=True)
+    return response.get("data") if response else None
+
+
+def _optional_seconds(name: str) -> float | None:
+    value = _optional_property(name)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    return None
+
+
+def download_directory(output_dir: str | None = None) -> Path:
+    try:
+        if output_dir:
+            directory = Path(output_dir).expanduser()
+        else:
+            configured = os.environ.get("YT_AUDIO_DOWNLOAD_DIR")
+            directory = Path(configured).expanduser() if configured else Path.home() / "Downloads"
+        directory.mkdir(parents=True, exist_ok=True)
+    except (OSError, RuntimeError) as error:
+        raise PlayerError(f"Dossier de téléchargement invalide : {error}") from error
+    return directory
+
+
+def download_arguments(
+    ytdlp: str,
+    url: str,
+    media_format: str,
+    directory: Path,
+) -> list[str]:
+    if media_format not in DOWNLOAD_FORMATS:
+        raise PlayerError(f"Format de téléchargement inconnu : {media_format}")
+    arguments = [
+        ytdlp,
+        "--no-playlist",
+        "--no-progress",
+        "--newline",
+        "--no-simulate",
+        "--print",
+        "after_move:filepath",
+        "--paths",
+        str(directory),
+        "--output",
+        "%(title).150B [%(id)s].%(ext)s",
+    ]
+    if media_format == "mp3":
+        arguments.extend(["--extract-audio", "--audio-format", "mp3", "--audio-quality", "0"])
+    else:
+        arguments.extend(
+            [
+                "--merge-output-format",
+                "mp4",
+                "--remux-video",
+                "mp4",
+                "--format",
+                "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
+            ]
+        )
+    arguments.extend(["--", url])
+    return arguments
+
+
+def download(url: str, media_format: str = "mp4", output_dir: str | None = None) -> dict:
+    url = url.strip()
+    if not is_youtube_url(url) or not video_id_from_url(url):
+        raise PlayerError("Colle une URL YouTube de vidéo valide pour télécharger.")
+    if media_format not in DOWNLOAD_FORMATS:
+        raise PlayerError(f"Format de téléchargement inconnu : {media_format}")
+
+    ytdlp = shutil.which("yt-dlp")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ytdlp:
+        raise PlayerError("yt-dlp est requis pour télécharger (paquet Arch : yt-dlp).")
+    if not ffmpeg:
+        raise PlayerError("ffmpeg est requis pour convertir ou fusionner le fichier téléchargé.")
+
+    directory = download_directory(output_dir)
+    arguments = download_arguments(ytdlp, url, media_format, directory)
+    try:
+        result = subprocess.run(
+            arguments,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise PlayerError(f"Impossible de lancer yt-dlp : {error}") from error
+
+    if result.returncode != 0:
+        detail = _tail_text(result.stderr) or f"code de sortie {result.returncode}"
+        raise PlayerError(f"Le téléchargement a échoué : {detail}")
+
+    output = _last_line(result.stdout)
+    return {
+        "ok": True,
+        "format": media_format,
+        "path": output,
+        "directory": str(directory),
+    }
+
+
+def _tail_text(value: str, limit: int = 2000) -> str:
+    text = (value or "").strip()
+    return text[-limit:] if len(text) > limit else text
+
+
+def _last_line(value: str) -> str:
+    lines = [line.strip() for line in (value or "").splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
 def seek(seconds: int) -> None:
     ipc(["seek", seconds, "relative+exact"])
 
@@ -381,16 +530,36 @@ def status() -> dict:
     if response is None:
         return stopped_status()
     paused = bool(response.get("data"))
-    title = get_property("media-title") or "YouTube"
+    title = _optional_property("media-title") or "YouTube"
     title = re.sub(r"[\x00-\x1f\x7f]+", " ", str(title))
     title = re.sub(r"\s+", " ", title).strip() or "YouTube"
     display_title = title if len(title) <= 36 else title[:33].rstrip() + "…"
     icon = "⏸" if paused else "▶"
+
+    url = _optional_property("path")
+    url = url if isinstance(url, str) else ""
+    video_id = video_id_from_url(url)
+    position = _optional_seconds("time-pos")
+    if position is None:
+        position = _optional_seconds("playback-time")
+    position = max(0.0, position or 0.0)
+    duration = max(0.0, _optional_seconds("duration") or 0.0)
+    progress = min(1.0, position / duration) if duration > 0 else 0.0
+
     return {
         "text": f"{icon} {html.escape(display_title)}",
         "tooltip": f"{'En pause' if paused else 'Lecture'} : {html.escape(title)}",
         "class": "paused" if paused else "playing",
         "title": title,
+        "url": url,
+        "videoId": video_id,
+        "thumbnail": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg" if video_id else "",
+        "paused": paused,
+        "position": round(position, 3),
+        "duration": round(duration, 3),
+        "progress": round(progress, 4),
+        "positionLabel": format_seconds(position),
+        "durationLabel": format_seconds(duration),
     }
 
 
@@ -400,6 +569,15 @@ def stopped_status() -> dict:
         "tooltip": "Aucune lecture. Clic gauche : choisir une vidéo.",
         "class": "stopped",
         "title": "",
+        "url": "",
+        "videoId": "",
+        "thumbnail": "",
+        "paused": False,
+        "position": 0,
+        "duration": 0,
+        "progress": 0,
+        "positionLabel": "0:00",
+        "durationLabel": "0:00",
     }
 
 
@@ -437,6 +615,19 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("pip-current", help="Basculer la lecture courante en vidéo PiP")
     volume = subparsers.add_parser("volume", help="Modifier le volume")
     volume.add_argument("delta", type=int, help="Variation en pourcentage, ex. +5 ou -5")
+    download_parser = subparsers.add_parser("download", help="Télécharger une vidéo YouTube ou son audio")
+    download_parser.add_argument("url", help="URL YouTube à télécharger")
+    download_parser.add_argument(
+        "--format",
+        dest="media_format",
+        choices=DOWNLOAD_FORMATS,
+        default="mp4",
+        help="mp4 pour la vidéo, mp3 pour l'audio",
+    )
+    download_parser.add_argument(
+        "--output-dir",
+        help="Dossier de destination (par défaut ~/Downloads)",
+    )
     subparsers.add_parser("status", help="Afficher l'état pour Waybar")
     subparsers.add_parser("pip-button", help="Afficher le bouton PiP pour Waybar")
     return parser
@@ -459,6 +650,13 @@ def main(argv: list[str] | None = None) -> int:
             switch_to_pip()
         elif args.action == "volume":
             ipc(["add", "volume", args.delta])
+        elif args.action == "download":
+            print(
+                json.dumps(
+                    download(args.url, args.media_format, args.output_dir),
+                    ensure_ascii=False,
+                )
+            )
         elif args.action == "status":
             print(json.dumps(status(), ensure_ascii=False))
         elif args.action == "pip-button":
